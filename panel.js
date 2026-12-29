@@ -1,11 +1,14 @@
 import {
-  groupByDomain, withPinnedSites, removeFromShelf, removeDomain, arrange, pinAt, unpin, moveDomain, siteName,
+  groupByDomain, withPinnedSites, filterGroups, arrange, pinAt, unpin, moveDomain, siteName,
 } from './shelf.js';
 import { stashedTab, stashGroupIds } from './stash.js';
 
 const grid = document.getElementById('grid');
 const folder = document.getElementById('folder');
 const empty = document.getElementById('empty');
+const noMatches = document.getElementById('no-matches');
+const filterBar = document.getElementById('filter-bar');
+const filter = document.getElementById('filter');
 const back = document.getElementById('back');
 const header = document.querySelector('header');
 const heading = document.getElementById('heading');
@@ -31,6 +34,9 @@ let keepOpen = false;
 let showLabels = true;
 let dragging = null;
 let openDomain = null;
+// Every site in the order it's arranged, and the groups on screen: the same sites unless a filter hides some.
+let order = [];
+let shown = [];
 // Docked tabs still open in a ⚓ group, for the home tab's count. The rest were unloaded or their window closed.
 // Null until first counted, so the count never shows a made-up number.
 let loaded = null;
@@ -117,8 +123,8 @@ async function removeFromDock(urls, closeTabs) {
 }
 
 // Takes items off the shelf and closes their stashed tabs, so nothing is left behind in the group.
-async function removeItems(next) {
-  await removeFromDock(shelf.filter((i) => !next.includes(i)).map((i) => i.url), true);
+async function removeItems(items) {
+  await removeFromDock(items.map((i) => i.url), true);
 }
 
 async function openItem(item) {
@@ -140,6 +146,8 @@ async function openItem(item) {
   // Opening a tab is usually the end of a trip to the panel, so it gets out of the way unless told to stay.
   // window.close() in a side panel closes the panel.
   if (isPanel && !keepOpen) window.close();
+  // Where it stays, it's back to the whole dock for the next trip.
+  closeFilter();
 }
 
 // Tiles in the grid or rows in the open folder: whatever the arrow keys move between.
@@ -159,11 +167,16 @@ function render() {
   restoreFocus = null;
 
   const groups = arrange(withPinnedSites(groupByDomain(shelf), pins), pins);
-  const current = groups.find((g) => g.domain === openDomain);
-  // A folder that dropped back to one item turns back into an app (or a pinned site with none), so leave it.
-  if (!current || current.kind !== 'folder') openDomain = null;
+  order = groups.map((g) => g.domain);
+  shown = filterGroups(groups, filter.value);
+  // A folder that dropped back to one item turns back into an app (or a pinned site with none), so leave it. One
+  // that's only filtered down to an item, or none, stays open.
+  if (groups.find((g) => g.domain === openDomain)?.kind !== 'folder') openDomain = null;
+  const rows = shownItems(openDomain);
+  const filtering = filter.value.trim() !== '';
 
   empty.hidden = groups.length > 0;
+  noMatches.hidden = !groups.length || (openDomain ? rows : shown).length > 0;
   grid.hidden = openDomain !== null;
   folder.hidden = openDomain === null;
   header.hidden = openDomain === null;
@@ -174,21 +187,52 @@ function render() {
   if (!isPanel) countLoaded().catch(console.error);
   syncPrompt();
   heading.textContent = openDomain ? siteName(openDomain) : '';
+  // It only closes the tabs on screen, so it says how many while a filter hides the others.
+  closeAll.textContent = filtering ? `Close these ${rows.length}` : 'Close all';
+  closeAll.hidden = !rows.length;
   keepOpenButton.setAttribute('aria-pressed', String(keepOpen));
   document.body.classList.toggle('no-labels', !showLabels);
   showLabelsButton.setAttribute('aria-pressed', String(showLabels));
 
   if (openDomain) {
-    folder.replaceChildren(...current.items.map(folderRow));
+    folder.replaceChildren(...rows.map(folderRow));
   } else {
-    grid.replaceChildren(...groups.map(tile));
+    grid.replaceChildren(...shown.map(tile));
   }
 
   if (prior) {
     const items = navItems();
-    (items.find((n) => n.dataset.key === prior.key) ?? items[Math.min(prior.index, items.length - 1)])?.focus();
+    const item = items.find((n) => n.dataset.key === prior.key) ?? items[Math.min(prior.index, items.length - 1)];
+    if (item) item.focus();
+    else focusFilter();
   }
 }
+
+// The docked tabs on screen for a site: all of them, or the ones that match the filter.
+function shownItems(domain) {
+  return shown.find((g) => g.domain === domain)?.items ?? [];
+}
+
+// Does nothing while the field isn't showing, since hidden elements can't take focus.
+function focusFilter() {
+  filter.focus();
+  filter.setSelectionRange(filter.value.length, filter.value.length);
+}
+
+function closeFilter() {
+  if (filterBar.hidden) return;
+  // Hiding the field drops its focus, so it moves to the first tile or row.
+  if (document.activeElement === filter) restoreFocus = { key: null, index: 0 };
+  filter.value = '';
+  filterBar.hidden = true;
+  render();
+}
+
+filter.addEventListener('input', () => {
+  // The best place to see the matches from, wherever the dock was scrolled to.
+  scrollTo(0, 0);
+  render();
+});
 
 function showCount() {
   const docked = `${shelf.length} ${shelf.length === 1 ? 'tab' : 'tabs'} docked`;
@@ -259,14 +303,18 @@ function tile(group) {
 
   // A sibling of the tile button rather than a child, since buttons can't nest.
   // A pinned site's tile outlasts its tabs, so its × then unpins it.
+  // While a filter hides some of a site's tabs, it only removes the ones the tile stands for.
+  const some = group.items.length < shelf.filter((i) => i.domain === group.domain).length;
   const remove = el('button', {
     className: 'remove tile-remove',
     textContent: '×',
-    title: { app: 'Remove from dock', folder: `Remove all ${group.items.length} tabs`, site: 'Unpin' }[group.kind],
+    title: {
+      app: 'Remove from dock', folder: `Remove ${some ? 'these' : 'all'} ${group.items.length} tabs`, site: 'Unpin',
+    }[group.kind],
   });
   remove.addEventListener('click', () => {
     if (group.kind === 'site') unpinSite(group.domain);
-    else removeItems(removeDomain(shelf, group.domain)).catch(console.error);
+    else removeItems(group.items).catch(console.error);
   });
   const wrap = el('div', { className: 'tile-wrap', draggable: true }, [node, remove]);
   wrap.dataset.domain = group.domain;
@@ -295,8 +343,7 @@ function tile(group) {
   wrap.addEventListener('drop', (e) => {
     e.preventDefault();
     if (!dragging || dragging === group.domain) return;
-    const shown = [...grid.querySelectorAll('.tile-wrap')].map((w) => w.dataset.domain);
-    const index = moveDomain(shown, dragging, group.domain, dropsAfter(e, wrap)).indexOf(dragging);
+    const index = moveDomain(order, dragging, group.domain, dropsAfter(e, wrap)).indexOf(dragging);
     pinSite(dragging, index);
   });
   return wrap;
@@ -333,7 +380,7 @@ function folderRow(item) {
   const remove = el('button', { className: 'remove', textContent: '×', title: 'Remove from dock' });
   remove.addEventListener('click', (e) => {
     e.stopPropagation();
-    removeItems(removeFromShelf(shelf, item.url)).catch(console.error);
+    removeItems([item]).catch(console.error);
   });
 
   const row = el('div', { className: 'row', title: item.url, tabIndex: 0, role: 'button' }, [
@@ -350,7 +397,7 @@ function folderRow(item) {
 }
 
 closeAll.addEventListener('click', () => {
-  removeItems(removeDomain(shelf, openDomain)).catch(console.error);
+  removeItems(shownItems(openDomain)).catch(console.error);
 });
 
 back.addEventListener('click', leaveFolder);
@@ -403,11 +450,53 @@ confirmOk.addEventListener('click', () => {
   asking = null;
   syncPrompt();
   if (what === 'dock') chrome.runtime.sendMessage({ type: 'cache' }).catch(console.error);
-  else removeItems([]).catch(console.error);
+  else removeItems(shelf).catch(console.error);
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  // Enter and the arrows belong to the input method while it's composing a word.
+  if (e.isComposing) return;
+
+  // Option+P pins the selected tile where it is, or unpins it. By physical key, since Option+P types π on a Mac.
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyP') {
+    const tile = document.activeElement?.closest('.tile');
+    if (!tile) return;
+    e.preventDefault();
+    const { key } = tile.dataset;
+    restoreFocus = { key, index: navItems().indexOf(tile) };
+    if (key in pins) unpinSite(key);
+    else pinSite(key, order.indexOf(key));
+    return;
+  }
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+  // Typing anywhere filters: the field takes focus before the character lands, so it's typed there. Space still
+  // presses the selected item, and nothing is typed over a question.
+  if (document.activeElement !== filter && e.key.length === 1 && e.key !== ' ' && order.length && !asking) {
+    filterBar.hidden = false;
+    focusFilter();
+    return;
+  }
+  if (e.shiftKey) return;
+
+  // Esc drops the filter first; again, and it leaves the folder.
+  if (e.key === 'Escape' && !filterBar.hidden) {
+    e.preventDefault();
+    closeFilter();
+    return;
+  }
+  if (document.activeElement === filter) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filter.value.trim()) navItems()[0]?.click();
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (e.key === 'ArrowDown') navItems()[0]?.focus();
+      else if (openDomain) barButtons(header)[0]?.focus();
+    }
+    return;
+  }
 
   // In the folder header or the footer, ← → move between its buttons, and ↓ (header) or ↑ (footer) goes back to
   // the list. Esc in the header still leaves the folder, below.
@@ -423,8 +512,8 @@ document.addEventListener('keydown', (e) => {
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      if (bar === header && e.key === 'ArrowDown') navItems()[0]?.focus();
-      if (bar === actions && e.key === 'ArrowUp') navItems().at(-1)?.focus();
+      if (bar === header && e.key === 'ArrowDown') (filterBar.hidden ? navItems()[0] : filter)?.focus();
+      if (bar === actions && e.key === 'ArrowUp') (navItems().at(-1) ?? filter).focus();
       return;
     }
     if (bar === actions) return;
@@ -446,6 +535,12 @@ document.addEventListener('keydown', (e) => {
     barButtons(actions)[0]?.focus();
     return;
   }
+  // ↑ from the top row goes up to the filter, if there is one.
+  if (!filterBar.hidden && e.key === 'ArrowUp' && at !== -1 && at < cols) {
+    e.preventDefault();
+    focusFilter();
+    return;
+  }
   // ↑ from the first row of a folder goes up to Back and Close all.
   if (openDomain && e.key === 'ArrowUp' && at === 0) {
     e.preventDefault();
@@ -462,14 +557,6 @@ document.addEventListener('keydown', (e) => {
   if (at === -1) return;
 
   const key = items[at].dataset.key;
-  // P pins the selected tile where it is, or unpins it.
-  if (!openDomain && e.key === 'p') {
-    e.preventDefault();
-    restoreFocus = { key, index: at };
-    if (key in pins) unpinSite(key);
-    else pinSite(key, at);
-    return;
-  }
   // Mac keyboards' delete key sends Backspace; Delete is fn+delete there and the Delete key elsewhere.
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
@@ -478,8 +565,7 @@ document.addEventListener('keydown', (e) => {
       unpinSite(key);
       return;
     }
-    const next = openDomain ? removeFromShelf(shelf, key) : removeDomain(shelf, key);
-    removeItems(next).catch(console.error);
+    removeItems(openDomain ? shelf.filter((i) => i.url === key) : shownItems(key)).catch(console.error);
   } else if (openDomain && (e.key === 'Enter' || e.key === ' ')) {
     // Tiles are buttons and handle Enter themselves; rows are divs.
     e.preventDefault();

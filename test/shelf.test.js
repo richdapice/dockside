@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { domainOf, siteName, shelvable, addToShelf, removeFromShelf, removeDomain, groupByDomain, withPinnedSites, arrange, pinAt, unpin, moveDomain } from '../shelf.js';
+import { domainOf, siteName, shelvable, addToShelf, groupByDomain, withPinnedSites, filterGroups, arrange, pinAt, unpin, moveDomain } from '../shelf.js';
 
 const tab = (url, extra = {}) => ({ url, title: url, ...extra });
 
@@ -48,7 +48,7 @@ test('first tab of a domain is an app, second turns it into a folder', () => {
 test('folder falls back to an app when an item is removed', () => {
   let shelf = addToShelf([], tab('https://a.com/1'), 1);
   shelf = addToShelf(shelf, tab('https://a.com/2'), 2);
-  shelf = removeFromShelf(shelf, 'https://a.com/2');
+  shelf = shelf.filter((i) => i.url !== 'https://a.com/2');
   assert.deepEqual(groupByDomain(shelf).map((g) => g.kind), ['app']);
 });
 
@@ -59,11 +59,23 @@ test('groups are ordered by most recent item', () => {
   assert.deepEqual(groupByDomain(shelf).map((g) => g.domain), ['a.com', 'b.com']);
 });
 
-test('removeDomain drops every item from that domain only', () => {
-  let shelf = addToShelf([], tab('https://a.com/1'), 1);
-  shelf = addToShelf(shelf, tab('https://b.com/1'), 2);
-  shelf = addToShelf(shelf, tab('https://www.a.com/2'), 3);
-  assert.deepEqual(removeDomain(shelf, 'a.com').map((i) => i.url), ['https://b.com/1']);
+test('filterGroups narrows to matching tabs, by title or address', () => {
+  const shelf = [
+    ['https://github.com/me/dockside', 'Pull requests'], ['https://github.com/me/towline', 'Issues'],
+    ['https://mail.test/inbox', 'Inbox: GitHub digest'], ['https://news.test/?id=7', 'News'],
+  ].reduce((s, [url, title], i) => addToShelf(s, tab(url, { title }), i), []);
+  const groups = withPinnedSites(groupByDomain(shelf), { 'pinned.test': 0, 'news.test': 1 });
+  const found = (query) => filterGroups(groups, query).map((g) => `${g.domain} ${g.kind} ${g.items.length}`);
+
+  assert.equal(filterGroups(groups, ''), groups);
+  assert.equal(filterGroups(groups, '  '), groups);
+  assert.deepEqual(found('GitHub'), ['mail.test app 1', 'github.com folder 2']);
+  assert.deepEqual(found('dockside git'), ['github.com app 1'], 'every word, in any order; one match left is an app');
+  assert.deepEqual(found('id=7'), ['news.test app 1']);
+  assert.deepEqual(found('pinned'), ['pinned.test site 0'], 'an empty pinned site goes by its name');
+  assert.deepEqual(found('https'), [], 'every address has it, so it would only add noise');
+  assert.deepEqual(found('zzz'), []);
+  assert.equal(groups.find((g) => g.domain === 'github.com').items.length, 2, 'the groups passed in are untouched');
 });
 
 const groupsOf = (...domains) => domains.map((domain) => ({ domain }));

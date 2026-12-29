@@ -17,9 +17,13 @@
     <h1>Dockside</h1>
     <p id="count"></p>
   </div>
+  <div id="filter-bar" hidden>
+    <input id="filter" type="search" placeholder="Filter" aria-label="Filter docked tabs" autocomplete="off" spellcheck="false">
+  </div>
   <main id="grid"></main>
   <main id="folder" hidden></main>
   <p id="empty" hidden>Tabs you switch away from will show up here.</p>
+  <p id="no-matches" role="status" hidden>No docked tabs match.</p>
   <footer id="actions">
     <button id="cache-tabs" title="Dock every tab but the one you're on and close them all to free memory. They reopen from their address.">Dock all tabs</button>
     <button id="clear-dock">Clear dock</button>
