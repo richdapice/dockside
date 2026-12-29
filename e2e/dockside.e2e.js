@@ -496,11 +496,11 @@ test('dragging a tile pins it where it lands; the rest stay newest first', async
   await p.click('[data-domain="f"] .tile-pin');
   await eventually(async () => assert.deepEqual(await tiles(p), ['g', 'a', 'b', 'c', 'e📌', 'd', 'f']));
   await p.focus('[data-domain="b"] .tile');
-  await p.keyboard.press('p');
+  await p.keyboard.press('Alt+p');
   await eventually(async () => assert.deepEqual(await pins(), { e: 4, b: 2 }));
   assert.deepEqual(await tiles(p), ['g', 'a', 'b📌', 'c', 'e📌', 'd', 'f']);
   assert.equal(await focused(p), 'b');
-  await p.keyboard.press('p');
+  await p.keyboard.press('Alt+p');
   await eventually(async () => assert.deepEqual(await pins(), { e: 4 }));
 });
 
@@ -618,7 +618,7 @@ test('a pinned site keeps its tile once its tabs are gone, and opens its home pa
 
   for (const domain of ['localhost', '127.0.0.1']) {
     await p.focus(`[data-domain="${domain}"] .tile`);
-    await p.keyboard.press('p');
+    await p.keyboard.press('Alt+p');
   }
   await eventually(async () => assert.deepEqual(await stored(), {
     pins: { localhost: 0, '127.0.0.1': 1 },
@@ -730,6 +730,105 @@ test('keyboard: Delete and Backspace remove the selected item', async (t) => {
   await press('ArrowRight', 'a.test', all.slice(1));
   await press('Backspace', 'b.test', ['f.test/2', 'f.test/3', 'b.test/']);
   await press('Delete', 'f.test', ['f.test/2', 'f.test/3']);
+});
+
+test('typing filters the dock from wherever the focus is', async (t) => {
+  const b = await launch(t);
+  const urls = ['https://f.test/apple', 'https://f.test/pear', 'https://f.test/pearl', 'https://a.test/', 'https://p.test/'];
+  await b.seed(urls);
+  const p = await b.panel();
+  const value = () => p.inputValue('#filter');
+  assert.ok(!(await p.isVisible('#filter')));
+
+  // P is only a letter now, even with a tile selected.
+  assert.equal(await focused(p), 'f.test');
+  await p.keyboard.type('pear');
+  assert.equal(await focused(p), 'filter');
+  assert.equal(await value(), 'pear', 'the first letter is typed too');
+  assert.deepEqual(await tiles(p), ['f.test']);
+  assert.equal(await p.textContent('.badge'), '2');
+
+  // Enter opens the first match: here a folder, holding only the matches. Typing in it narrows it further.
+  await p.keyboard.press('Enter');
+  assert.equal(await focused(p), 'https://f.test/pear');
+  assert.equal(await p.locator('.row').count(), 2);
+  assert.equal(await p.textContent('#close-all'), 'Close these 2');
+  await p.keyboard.type('l');
+  assert.equal(await value(), 'pearl');
+  assert.equal(await p.locator('.row').count(), 1);
+  assert.equal(await p.textContent('#heading'), 'f.test', 'one match left keeps the folder open');
+  await p.keyboard.type('zz');
+  assert.ok(await p.isVisible('#no-matches'));
+  assert.ok(!(await p.isVisible('#close-all')));
+
+  // Esc clears the filter, and again leaves the folder.
+  await p.keyboard.press('Escape');
+  assert.ok(!(await p.isVisible('#filter')) && !(await p.isVisible('#no-matches')));
+  assert.equal(await p.locator('.row').count(), 3);
+  assert.equal(await focused(p), 'https://f.test/apple');
+  await p.keyboard.press('Escape');
+  assert.deepEqual(await tiles(p), ['f.test', 'a.test', 'p.test']);
+
+  // Backspacing to nothing stays in the field, rather than reaching a tile and removing it.
+  await p.keyboard.type('a.');
+  for (let i = 0; i < 4; i++) await p.keyboard.press('Backspace');
+  assert.equal(await focused(p), 'filter');
+  assert.equal((await tiles(p)).length, 3);
+  await p.keyboard.press('ArrowDown');
+  assert.equal(await focused(p), 'f.test');
+  await p.keyboard.press('ArrowUp');
+  assert.equal(await focused(p), 'filter');
+  await p.keyboard.press('Escape');
+
+  // From a footer button too, but not over a question.
+  await p.focus('#clear-dock');
+  await p.keyboard.type('P.t');
+  assert.deepEqual(await tiles(p), ['p.test']);
+  await p.keyboard.press('Escape');
+  await p.click('#clear-dock');
+  await p.keyboard.type('x');
+  assert.ok(!(await p.isVisible('#filter')));
+  await p.keyboard.press('Escape');
+  assert.equal((await b.dock()).length, 5);
+});
+
+test('while filtering, removing a site only removes the tabs that match, and pins go by the whole dock', async (t) => {
+  const b = await launch(t);
+  await b.seed(['https://a.test/', 'https://f.test/pear1', 'https://f.test/pear2', 'https://f.test/x', 'https://f.test/pear3', 'https://f.test/y']);
+  const p = await b.panel();
+  await p.keyboard.type('pear');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Alt+p');
+  await eventually(async () => assert.deepEqual(await tiles(p), ['f.test📌']));
+  assert.deepEqual(await b.sw.evaluate(async () => (await chrome.storage.local.get('pins')).pins), { 'f.test': 1 });
+
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Delete');
+  await eventually(async () => assert.deepEqual(await b.dock(), ['a.test/', 'f.test/pear2', 'f.test/x', 'f.test/pear3', 'f.test/y']));
+  await p.click('#close-all');
+  await eventually(async () => assert.deepEqual(await b.dock(), ['a.test/', 'f.test/x', 'f.test/y']));
+  assert.ok(await p.isVisible('#no-matches'));
+
+  await p.click('#back');
+  await p.keyboard.press('Escape');
+  await p.keyboard.type('x');
+  await p.hover('[data-domain="f.test"] .tile');
+  await p.click('[data-domain="f.test"] .tile-remove');
+  await eventually(async () => assert.deepEqual(await b.dock(), ['a.test/', 'f.test/y']));
+});
+
+test('opening a match where the launcher stays brings the whole dock back', async (t) => {
+  const b = await launch(t);
+  await b.seed([`${site}/one`, 'https://a.test/']);
+  const home = b.homePage();
+  await home.bringToFront();
+  await eventually(async () => assert.equal((await tiles(home)).length, 2));
+  await home.keyboard.type('one');
+  assert.deepEqual(await tiles(home), ['localhost']);
+  await home.keyboard.press('Enter');
+  await eventually(async () => assert.deepEqual(await b.dock(), ['a.test/']));
+  await eventually(async () => assert.deepEqual(await tiles(home), ['a.test']));
+  assert.ok(!(await home.isVisible('#filter')));
 });
 
 test('the panel closes after opening a tab unless locked open; the home tab stays', async (t) => {

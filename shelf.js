@@ -23,14 +23,6 @@ export function addToShelf(shelf, tab, now) {
   return [item, ...shelf.filter((i) => i.url !== tab.url)];
 }
 
-export function removeFromShelf(shelf, url) {
-  return shelf.filter((i) => i.url !== url);
-}
-
-export function removeDomain(shelf, domain) {
-  return shelf.filter((i) => i.domain !== domain);
-}
-
 // One entry per domain, ordered by its most recently shelved item. A single item is an app; more is a folder.
 export function groupByDomain(shelf) {
   const groups = new Map();
@@ -46,6 +38,19 @@ export function withPinnedSites(groups, pins) {
   const docked = new Set(groups.map((g) => g.domain));
   const sites = Object.keys(pins).filter((d) => !docked.has(d)).map((domain) => ({ domain, items: [], kind: 'site' }));
   return [...groups, ...sites];
+}
+
+// The tabs that match what's typed: every word has to be in the tab's title or address, in any order. A folder
+// narrows to its matching tabs, turning into an app if that leaves one. An empty pinned site goes by its name.
+export function filterGroups(groups, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return groups;
+  const matches = (text) => words.every((word) => text.toLowerCase().includes(word));
+  return groups.flatMap((group) => {
+    if (group.kind === 'site') return matches(group.domain) ? [group] : [];
+    const items = group.items.filter((i) => matches(`${i.title} ${i.url.replace(/^https?:\/\//, '')}`));
+    return items.length ? [{ ...group, items, kind: items.length === 1 ? 'app' : 'folder' }] : [];
+  });
 }
 
 // Pinned domains ({ domain: index }) sit at their index; the rest fill the gaps in the order given (newest first).

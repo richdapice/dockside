@@ -45,9 +45,11 @@ git clone https://github.com/richdapice/dockside.git
 
 **Apps and folders.** One tab from a site is an app. Point at it, or select it with the keyboard, and its page title appears. Two or more tabs become a folder with a count; open it to see every tab, how long ago you left it, and a × to drop it. A site with no icon gets a coloured letter, and names skip prefixes like `www.` and `m.`. The button beside the lock turns names off for a grid of just icons; point at one to see what it is. **Close all** in a folder, or the × on a tile, drops the whole site and closes its docked tabs.
 
+**Type to filter.** With the panel or the home tab focused, start typing and the dock narrows to tabs whose title or address has every word you typed. Folders narrow too, and their count shows how many tabs match. Enter opens the first match, and Esc brings everything back. While you're filtering, removing a folder or closing its tabs leaves the ones that don't match alone.
+
 **Tabs that don't reload.** Docked tabs live in a collapsed group at the end of the strip, its chip showing ⚓ and how many are inside. Click an app or a folder row and the live tab comes out. Expand the group and click a tab there, or drag it out, and that works too.
 
-**Your arrangement.** Tiles are sorted newest first, by when you last left a tab from that site, so the tab you just left is up front. Drag a tile and it's pinned where you drop it, marked with a pin; everything else flows around it. Click the pin, or press P, to unpin. A pinned site keeps its tile, with the site's icon, even once all its tabs are gone; click it then to open the site's home page. Unpin it, or use its ×, to let it go.
+**Your arrangement.** Tiles are sorted newest first, by when you last left a tab from that site, so the tab you just left is up front. Drag a tile and it's pinned where you drop it, marked with a pin; everything else flows around it. Click the pin, or press Option+P, to unpin. A pinned site keeps its tile, with the site's icon, even once all its tabs are gone; click it then to open the site's home page. Unpin it, or use its ×, to let it go.
 
 **Back to your last tab.** Option+Shift+L flips to the tab you were on before, docked or not. Press it again to flip back. Option+W closes the tab you're on and takes you back to that one, instead of whichever tab sits next to it.
 
@@ -64,9 +66,13 @@ git clone https://github.com/richdapice/dockside.git
 | Anywhere in Chrome | Option+Shift+S | Open or close the panel |
 | Anywhere in Chrome | Option+Shift+L | Switch to the tab you used last |
 | Anywhere in Chrome | Option+W | Close this tab and switch to the tab you used last |
+| Grid or folder | Any letter, number or symbol | Filter by title or address |
+| Filter | Enter | Open the first match |
+| Filter | ↓ | Move to the matches; ↑ from the top row to come back |
+| Filter, or its matches | Esc | Clear the filter |
 | Grid | ← → ↑ ↓ | Move between tiles |
 | Grid | Enter | Open an app, or open a folder |
-| Grid | P | Pin the selected tile where it is, or unpin it |
+| Grid | Option+P | Pin the selected tile where it is, or unpin it |
 | Grid | ↓ from the bottom row | Move to the buttons below the dock; ← → between them, ↑ back to the tiles |
 | Folder | ↑ ↓ | Move between tabs |
 | Folder | ↑ from the top row | Move to Back and Close all; ← → between them, ↓ back to the tabs |
